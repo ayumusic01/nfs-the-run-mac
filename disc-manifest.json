@@ -1,0 +1,16 @@
+{
+  "title": "Need for Speed: The Run",
+  "title_id": "4541094A",
+  "version": "0.0.0.6",
+  "discs": {
+    "1": {
+      "media_id": "1EB89FE2",
+      "executables": {
+        "default.xex": "a3322b07fd4d322a2db322b38c12e9320fb05178d65df575016ac0b52f7e10ad",
+        "nfs.splash.xex": "4b80b68789f4fb50800b81881acd5ff7473cc4f2ab3ac700b6ee452d20a12a92",
+        "nfs.main.xex": "f690e9ee1b26e56fa91dd90142c2a7e805a23af6105f0271c426a4838cdfbc5b",
+        "engine.buildinfo.xex": "fe6fd28ac2d6047c02aff5765e8d491355820905a7ebd8bccbf410ed751d096e"
+      }
+    }
+  }
+}

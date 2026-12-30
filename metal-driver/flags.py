@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Prints the compile flags a XeniOS build tree uses for one source. usage: flags.py <build dir> <target> <source name>"""
+import shlex, subprocess, sys
+build, target, name = sys.argv[1:4]
+ninja_file = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else None
+ninja_cmd = ["ninja", "-C", build] + (["-f", ninja_file] if ninja_file else [])
+text = subprocess.run(ninja_cmd + ["-t", "commands", target], capture_output=True, text=True).stdout
+for line in text.splitlines():
+    args = shlex.split(line.split(" && ")[0])
+    if " -c " in line and args[-1].endswith("/" + name):
+        out, skip = [], 0
+        for a in args[1:-1]:
+            if skip: skip -= 1; continue
+            if a in ("-MT", "-MF", "-o"): skip = 1; continue
+            if a in ("-MD", "-c", "-g") or a.startswith("-flto"): continue
+            out.append(shlex.quote(a))
+        print(" ".join(out)); break

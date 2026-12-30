@@ -1,0 +1,182 @@
+# NFS: The Run — macOS Apple Silicon 原生移植版
+
+将 Xbox 360 版《Need for Speed: The Run / 极品飞车：亡命狂飙》（繁体中文，Title ID `4541094A`，Media ID `1EB89FE2`，版本 `0.0.0.6`）**静态重编译为 macOS arm64 原生可执行文件**，不使用 CPU 模拟器。PowerPC 代码通过 [ReXGlue 0.13.1](https://github.com/rexglue/rexglue-sdk) 预先翻译为 C++ 并编译为本机代码，图形通过 [XeniOS](https://github.com/xenios-jp/XeniOS) 的 Metal 后端直连 GPU，音频使用 macOS RemoteIO。
+
+> **本仓库不包含任何游戏文件**：没有 ISO、XISO、XEX、音频、贴图或已编译的游戏二进制。仅包含构建配方、驱动桥接、补丁与打包脚本。你需要自己拥有合法游戏副本，并按下述步骤生成镜像与编译。
+
+## 当前状态
+
+| 项目 | 状态 |
+| --- | --- |
+| 平台 | macOS 14+，Apple Silicon (arm64) |
+| 语言 / 存档 | 繁体中文（`--kernel.user_language=8`）；原生存档与 macXenos 互通 |
+| 启动 / 流程 | 片头、Autolog 自动通过、主菜单、开场过场与 QTE、废旧场地追逐、旧金山选车与比赛均可用 |
+| 帧率 | 稳定 30 FPS，为游戏自身帧率锁（Xbox 360 原版与 macXenos 同样为 30 FPS） |
+| 音频 | RemoteIO 32 ms ring buffer + 定时 pumping，无破音、无音画不同步 |
+| 垂直同步 | 开启（`metal_allow_tearing=false`） |
+| 画质 | 默认 2x 内部渲染（2560×1440）+ MetalFX 空间超分 + 16-bit linear gamma |
+| 调试 HUD | F6 切换 Metal 性能 HUD（F9 被 macOS 占用） |
+| 已知差距 | 车辆漆面环境反射/高光弱于 macXenos 模拟器（XeniOS 与 macXenos 的 EDRAM 后端代际差异） |
+
+## 目录布局约定
+
+脚本默认使用如下相对布局，仓库放在项目目录下的 `port/`，游戏 ISO 放在其上一级：
+
+```
+<your-project>/
+├── nfsrun_zh.iso          # 自备：由 GOD 转出的 XISO，7.4 GB
+└── port/                  # 本仓库
+    ├── run_native_zh.sh
+    ├── package_dmg.sh
+    ├── stage.py
+    └── ...
+```
+
+`disc-manifest.json` 固定了四个 XEX 的 SHA-256 哈希，`stage.py` 会先校验镜像再提取：
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `default.xex` | `a3322b07fd4d322a2db322b38c12e9320fb05178d65df575016ac0b52f7e10ad` |
+| `nfs.splash.xex` | `4b80b68789f4fb50800b81881acd5ff7473cc4f2ab3ac700b6ee452d20a12a92` |
+| `nfs.main.xex` | `f690e9ee1b26e56fa91dd90142c2a7e805a23af6105f0271c426a4838cdfbc5b` |
+| `engine.buildinfo.xex` | `fe6fd28ac2d6047c02aff5765e8d491355820905a7ebd8bccbf410ed751d096e` |
+
+## 环境准备
+
+- Apple Silicon Mac，macOS 14.0 或更高
+- Xcode 命令行工具（`xcode-select --install`）与 Python 3
+- [ReXGlue 0.13.1](https://github.com/rexglue/rexglue-sdk/releases/tag/v0.13.1) macOS arm64 SDK（含 `bin/rexglue`、`lib/cmake/rexglue`）及其 v0.13.1 源码
+- [XeniOS](https://github.com/xenios-jp/XeniOS) 源码与 macOS arm64 Ninja Release 构建树（关闭 LTO）
+- 自备的合法游戏镜像：GOD 容器（`0A710954DFDE4C325CF9` + `Data0000`–`Data0046`）需先转换为 XISO `nfsrun_zh.iso`
+
+以下所有命令均在 `port/` 目录执行；生成物全部落在 `local/`，已被 `.gitignore` 忽略。
+
+## 编译步骤
+
+### 1. 校验镜像并生成静态重编译输入
+
+```sh
+python3 stage.py ../nfsrun_zh.iso
+cd local && "$REXGLUE_SDK/bin/rexglue" codegen nfsrun_manifest.toml && cd ..
+```
+
+`stage.py` 校验四个 XEX 哈希，将它们与 `nfsrun_manifest.toml`、CMake 文件、模板和 `game-fixes/` 一起放到 `local/`。codegen 生成重编译所需的 C++ 源码。
+
+### 2. 编译 ReXGlue 0.13.1 运行时（macOS arm64）
+
+官方 0.13.1 发布包自带的库与目标环境不完全匹配，需要从源码编译，并应用本仓库的 `runtime-patches/`：
+
+```sh
+git clone --branch v0.13.1 --recurse-submodules \
+  https://github.com/rexglue/rexglue-sdk.git local/rexglue-source
+for patch in runtime-patches/*.patch; do
+  git -C local/rexglue-source apply "$PWD/$patch" || break
+done
+cmake -S local/rexglue-source -B local/rexglue-build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DREXGLUE_BUILD_TESTS=OFF -DREXGLUE_ENABLE_TRACY=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/local/rexglue-sdk"
+cmake --build local/rexglue-build --parallel 8
+cmake --install local/rexglue-build
+```
+
+其中 `runtime-patches/0006-ios-gpu-timing.patch`、`0007-sdl-display-pixel-density.patch` 等也包含 macOS 所需的修复；`mac-app/remoteio_macos.mm` 提供 RemoteIO 音频后端。
+
+### 3. 编译 XeniOS Metal 图形驱动
+
+XeniOS 按自己的方式构建 macOS arm64 Release（Ninja，关闭 LTO）。然后：
+
+```sh
+XENIOS_SOURCE=/path/to/XeniOS \
+XENIOS_BUILD=/path/to/XeniOS/mac-release-build \
+REXGLUE_SDK="$PWD/local/rexglue-sdk" \
+REXGLUE_SOURCE="$PWD/local/rexglue-source" \
+  sh metal-driver/build-mac.sh
+```
+
+该脚本用 [metal-driver/shim](metal-driver/shim) 替身头文件重编 XeniOS 的 GPU 源文件，再与 `metal-driver/metal_driver.mm`、`imgui_overlay.mm` 链接成：
+
+```
+local/xenios-gpu/librexgpu-xenos-metal.dylib
+```
+
+### 4. 编译原生游戏可执行文件
+
+```sh
+cmake -S local -B local/build-mac -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DREXGLUE_RECOMP_OPTIMIZATION=O1 \
+  -Drexglue_DIR="$PWD/local/rexglue-sdk/lib/cmake/rexglue"
+cmake --build local/build-mac --parallel 10
+cp local/xenios-gpu/librexgpu-xenos-metal.dylib local/build-mac/
+```
+
+`local/build-mac/nfsrun` 即原生可执行文件；`libnfsrun_nfs_main.dylib`、`libnfsrun_nfs_splash.dylib`、`libnfsrun_engine_buildinfo.dylib` 与所有运行期 dylib 位于同目录，靠 `@executable_path` 解析，不依赖本机绝对路径。
+
+## 运行
+
+```sh
+sh run_native_zh.sh
+```
+
+脚本默认参数：
+
+- `--gpu.driver=metal --apu.driver=remoteio --apu.force_stereo=true`
+- `--kernel.headless=true --kernel.user_language=8`
+- `--hid.mnk_mode=true --hid.shared_pads=true --ui.bind.debug=F6`
+- `REX_METAL_OPTIONS="--draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true --metal_gamma_fetch_blend=false"`
+
+画质调整：设 `NFSRUN_METAL_OPTIONS=""` 可回到 1x 720p 输出；也可按需调整 `--draw_resolution_scale_*` 或 MetalFX 参数。存档与着色器缓存位于 `local/mac-run/`，可复制到 macXenos 的存档目录互通进度。
+
+## 打包成 .app 和 .dmg
+
+完成编译且 `../nfsrun_zh.iso` 就位后：
+
+```sh
+sh package_dmg.sh
+```
+
+脚本会生成 `local/NFS_The_Run_macOS_arm64.dmg`（约 7.4 GB），内含：
+
+- `NFS The Run.app`：自包含应用包
+  - `Contents/MacOS/`：`launch.sh`、`nfsrun` 与全部运行期 dylib
+  - `Contents/Resources/nfsrun_zh.iso`：游戏数据
+  - `Contents/Resources/initial-save/`：当前存档模板
+- `使用说明.txt`：运行方法、操作与 Gatekeeper 说明
+
+`launch.sh` 在首次启动时把存档从 bundle 复制到 `~/Library/Application Support/NFSTheRunNative/`，因此即使从只读 DMG 直接运行也能正常保存进度；把 `.app` 拖到「应用程序」后同样自包含可用。所有二进制做 ad-hoc 签名，未经 Apple 公证，首次打开若被 Gatekeeper 拦截，右键「打开」或执行：
+
+```sh
+xattr -dr com.apple.quarantine "/Volumes/NFS The Run (macOS arm64)/NFS The Run.app"
+```
+
+## 仓库结构
+
+| 路径 | 用途 |
+| --- | --- |
+| `stage.py`, `disc-manifest.json`, `nfsrun_manifest.toml`, `templates/` | 镜像校验、提取与 ReXGlue codegen 输入 |
+| `mac-app/` | macOS 宿主入口、输入脚本、RemoteIO 音频实现 |
+| `metal-driver/` | XeniOS Metal 驱动桥接、替身头文件、重编与链接脚本；`build-mac-macxenos.sh` 等为 macXenos 后端实验（未启用） |
+| `game-fixes/` | 4 处 guest 事件同步 hook；`disabled/` 为已停用的 Autolog 跳过尝试 |
+| `runtime-patches/` | 应用于 ReXGlue 0.13.1 源码的运行时补丁 |
+| `run_native_zh.sh` | 原生版启动脚本 |
+| `package_dmg.sh` | 自包含 .app 与 DMG 打包脚本 |
+| `tools/` | 镜像校验、着色器库合并、按键注入辅助工具 |
+| `ios-app/`, `ios-cpu/`, `build-ios.sh` | 上游 iOS 目标保留文件（macOS 构建不使用） |
+
+## 技术说明
+
+- **Guest 事件 hook**：`sub_8309D8E0` / `sub_830A17B0`（splash）与 `sub_82FAF070` / `sub_82FB2CB8`（main），使游戏自建事件头与宿主事件状态同步，避免过场后音频客户端关闭导致黑屏。
+- **音频**：RemoteIO 32 ms ring buffer + `USER_INTERACTIVE` mixer 每 5.33 ms pump，CoreAudio 回调只读 ring，根治破音与音画漂移。
+- **着色器**：默认同步编译 + 启动时预建已存储管线（`renderer_options.h`），避免首次进入场景时出现黑闪或占位绘制。
+- **macXenos 后端实验**：`metal-driver/shim-macxenos/`、`metal_driver_macxenos.mm`、`recompile_macxenos.py`、`build-mac-macxenos.sh` 是替换整个图形后端的尝试，已成功链接但实测首帧卡在 canonical EDRAM/memexport 阶段（ReXGlue 的 `GpuHost` 缺少完整模拟器的页保护与读监视模型），故未启用。默认驱动仍为 XeniOS Metal。
+
+## 致谢与许可
+
+- [ReXGlue](https://github.com/rexglue/rexglue-sdk) — 静态重编译框架（见 `third-party/ReXGlue-LICENSE`）
+- [XeniOS](https://github.com/xenios-jp/XeniOS) — Metal 图形后端（见 `third-party/XeniOS-LICENSE`）
+- [macXenos](https://github.com/ternarybits/macXenos) — Metal 渲染器参考实现
+- [ibuhs/NFSRuniOS](https://github.com/ibuhs/NFSRuniOS) — 上游 iOS 移植配方与补丁基线
+
+本仓库中的原创脚本与补丁以 MIT 许可提供；第三方组件保留各自许可；游戏本身归其版权所有者所有，本仓库不分发任何游戏资产。
