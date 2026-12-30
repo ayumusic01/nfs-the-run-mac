@@ -15,7 +15,7 @@
 | 音频 | RemoteIO 32 ms ring buffer + 定时 pumping，无破音、无音画不同步 |
 | 垂直同步 | 开启（`metal_allow_tearing=false`） |
 | 画质 | 默认 2x 内部渲染（1280×720）+ MetalFX 空间超分至 2560×1440 |
-| 调试 HUD | F6 切换游戏内调试信息；Shift+F9（Fn+Shift+F9）开关系统 Metal 性能 HUD |
+| 调试 HUD | F6 切换游戏内调试信息；Fn+Shift+F9（或 Shift+F9）开关系统 Metal 性能 HUD，默认开启 |
 | 图形后端 | XeniOS 2.4.11（`3542f0304`）Metal 后端，含 canonical EDRAM 与立方体贴图绑定修复，车辆漆面反射与模拟器一致 |
 
 ## 目录布局约定
@@ -131,7 +131,7 @@ sh run_native_zh.sh
 
 画质调整：设 `NFSRUN_METAL_OPTIONS=""` 可回到 1x 720p 输出；也可按需调整 `--draw_resolution_scale_*` 或 MetalFX 参数。存档与着色器缓存位于 `local/mac-run/`，可复制到 macXenos 的存档目录互通进度。
 
-系统 Metal 性能 HUD：单独按 F9 是 macOS 多媒体键，无法触发 Metal HUD；正确快捷键是 **Shift+F9**（当 F 键默认作多媒体键时为 Fn+Shift+F9）。打包的 `.app` 已在 `Info.plist` 中内置 `MetalHudEnabled`，命令行启动可用 `NFSRUN_METAL_HUD=1 sh run_native_zh.sh`（等价于 `MTL_HUD_ENABLED=1`），或 macOS 26+ 用 `open "/Applications/NFS The Run.app" --env MTL_HUD_ENABLED=1`。注意 F6 是游戏自带的 Guest 调试叠加层，与系统 Metal HUD 不同。
+系统 Metal 性能 HUD：启动脚本默认导出 `MTL_HUD_ENABLED=1` 开启 HUD，在游戏窗口按 **Fn+Shift+F9**（或 Shift+F9）即可开关；设 `NFSRUN_METAL_HUD=0` 可关闭，单独按 F9 是 macOS 多媒体键。注意 F6 是游戏自带的 Guest 调试叠加层，与系统 Metal HUD 不同。
 
 ## 打包成 .app 和 .dmg
 
