@@ -9,10 +9,10 @@ BIN="$ROOT/local/build-mac"
 ISO="$PROJ/nfsrun_zh.iso"
 SAVE_SRC="$ROOT/local/mac-run/user"
 STAGE="$ROOT/local/dmg-stage"
-APP="$STAGE/NFS The Run.app"
+APP="$STAGE/极品飞车16：亡命狂飙(繁体中文版).app"
 CONTENTS="$APP/Contents"
 OUT="$ROOT/local/NFS_The_Run_macOS_arm64.dmg"
-VOLNAME="NFS The Run (macOS arm64)"
+VOLNAME="极品飞车16：亡命狂飙(繁体中文版)"
 
 if [ ! -f "$ISO" ]; then
   echo "Missing ISO: $ISO" >&2
@@ -39,6 +39,7 @@ done
 
 # Game data and initial save profile live inside the bundle so the .app is self-contained.
 cp "$ISO" "$CONTENTS/Resources/nfsrun_zh.iso"
+cp "$ROOT/mac-app/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
 mkdir -p "$CONTENTS/Resources/initial-save/user"
 cp -R "$SAVE_SRC/B13EBABEBABEBABE" "$CONTENTS/Resources/initial-save/user/"
 
@@ -56,9 +57,11 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Need for Speed: The Run</string>
+  <string>极品飞车16：亡命狂飙(繁体中文版)</string>
   <key>CFBundleDisplayName</key>
-  <string>NFS: The Run (繁中原生版)</string>
+  <string>极品飞车16：亡命狂飙(繁体中文版)</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -127,7 +130,7 @@ cat > "$STAGE/使用说明.txt" <<'EOF'
 ======================================================================
 
 【运行】
-1. 将 "NFS The Run.app" 拖到“应用程序”文件夹，或直接双击打开。
+1. 将 "极品飞车16：亡命狂飙(繁体中文版).app" 拖到“应用程序”文件夹，或直接双击打开。
 2. 游戏数据 (nfsrun_zh.iso) 与存档已包含在 .app 内，无需另外安装或配置。
 3. 首次启动会把当前存档复制到：
    ~/Library/Application Support/NFSTheRunNative/
@@ -154,7 +157,7 @@ cat > "$STAGE/使用说明.txt" <<'EOF'
 本程序为 ad-hoc 签名、未经 Apple 公证。若提示“无法打开，因为来自身份不明的开发者”：
 - 在 Finder 中右键点击 .app → 选择“打开” → 再点“打开”；或
 - 在终端执行：
-  xattr -dr com.apple.quarantine "/Volumes/NFS The Run (macOS arm64)/NFS The Run.app"
+  xattr -dr com.apple.quarantine "/Volumes/极品飞车16：亡命狂飙(繁体中文版)/极品飞车16：亡命狂飙(繁体中文版).app"
 
 【已知说明】
 - 基于 XeniOS 2.4.11 Metal 后端，车辆漆面环境反射已修复，与 macXenos 对照接近。

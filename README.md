@@ -16,6 +16,7 @@
 | 垂直同步 | 开启（`metal_allow_tearing=false`） |
 | 画质 | 原生 1280×720 渲染 + MetalFX 空间超分至窗口尺寸（2560×1440）+ FXAA 3.11 extreme + 16x 各向异性过滤 + 自适应锐化 |
 | 调试 HUD | F6 切换游戏内调试信息；Fn+Shift+F9（或 Shift+F9）开关系统 Metal 性能 HUD，默认开启 |
+| 应用名称 / 图标 | 极品飞车16：亡命狂飙(繁体中文版)，窗口标题同步；图标由官方封面自制，见 `mac-app/AppIcon.icns` |
 | 图形后端 | XeniOS 2.4.11（`3542f0304`）Metal 后端，含 canonical EDRAM 与立方体贴图绑定修复，车辆漆面反射与模拟器一致 |
 
 ## 目录布局约定
@@ -148,6 +149,8 @@ sh package_dmg.sh
   - `Contents/Resources/nfsrun_zh.iso`：游戏数据
   - `Contents/Resources/initial-save/`：当前存档模板
 - `使用说明.txt`：运行方法、操作与 Gatekeeper 说明
+
+应用图标 `mac-app/AppIcon.icns` 由游戏官方封面裁切生成，因版权原因不随本仓库分发；自行生成后放入该路径即可被打包脚本使用。
 
 `launch.sh` 在首次启动时把存档从 bundle 复制到 `~/Library/Application Support/NFSTheRunNative/`，因此即使从只读 DMG 直接运行也能正常保存进度；把 `.app` 拖到「应用程序」后同样自包含可用。所有二进制做 ad-hoc 签名，未经 Apple 公证，首次打开若被 Gatekeeper 拦截，右键「打开」或执行：
 
