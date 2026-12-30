@@ -10,9 +10,10 @@ mkdir -p "$ROOT/local/mac-run"
 # The XeniOS 2.4.11 canonical EDRAM Metal backend renders at the game's native
 # 1280x720 and uses MetalFX spatial scaling to reach the window size; it does
 # not implement draw_resolution_scale. FXAA 3.11 extreme and 16x anisotropic
-# filtering sharpen edges and oblique textures.
-# Set NFSRUN_METAL_OPTIONS="" to fall back to stock bilinear output.
-export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---metal_presenter_use_metalfx=true --postprocess_antialiasing=fxaa_extreme --anisotropic_override=5}"
+# filtering and adaptive unsharp masking sharpen edges and oblique textures.
+# Set NFSRUN_METAL_OPTIONS="" to fall back to stock bilinear output, or
+# --metal_sharpness=0 to keep FXAA/AF without the extra sharpening pass.
+export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---metal_presenter_use_metalfx=true --postprocess_antialiasing=fxaa_extreme --anisotropic_override=5 --metal_sharpness=0.35}"
 # Arm Apple's Metal Performance HUD by default; toggle with Fn+Shift+F9 / Shift+F9.
 # Set NFSRUN_METAL_HUD=0 to disable.
 if [ "${NFSRUN_METAL_HUD:-1}" != "0" ]; then
