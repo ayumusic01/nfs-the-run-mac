@@ -165,6 +165,9 @@ cat > "$STAGE/使用说明.txt" <<'EOF'
 【已知说明】
 - 基于 XeniOS 2.4.11 Metal 后端，车辆漆面环境反射已修复，与 macXenos 对照接近。
 - 音频已使用 RemoteIO 缓冲，无破音与音画不同步；垂直同步已开启。
+- 游戏 PPC 重编译代码以 Clang -O2 构建（而非 O1），缩短比赛载入时的解包、
+  反序列化 CPU 耗时。ISO 读取已命中系统页缓存（顺序读约 3 GB/s），因此
+  载入主要耗时仍是游戏自身的资源装载与节奏控制，模拟器上同样如此。
 
 【项目仓库】
 https://github.com/ayumusic01/nfs-the-run-mac

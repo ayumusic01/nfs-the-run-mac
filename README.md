@@ -109,11 +109,13 @@ local/xenios-gpu/librexgpu-xenos-metal.dylib
 cmake -S local -B local/build-mac -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
-  -DREXGLUE_RECOMP_OPTIMIZATION=O1 \
+  -DREXGLUE_RECOMP_OPTIMIZATION=O2 \
   -Drexglue_DIR="$PWD/local/rexglue-sdk/lib/cmake/rexglue"
 cmake --build local/build-mac --parallel 10
 cp local/xenios-gpu/librexgpu-xenos-metal.dylib local/build-mac/
 ```
+
+生成代码以 Clang `-O2` 编译（此前为 `-O1`）。比赛载入的瓶颈是游戏自身的解压与资源反序列化，而非光盘 I/O（7.95 GB ISO 从系统页缓存顺序读约 3 GB/s）；提高重编译优化级别可缩短载入中的 CPU 耗时，不改变画质与玩法，模拟器上同样较长的载入属于游戏原始节奏。
 
 `local/build-mac/nfsrun` 即原生可执行文件；`libnfsrun_nfs_main.dylib`、`libnfsrun_nfs_splash.dylib`、`libnfsrun_engine_buildinfo.dylib` 与所有运行期 dylib 位于同目录，靠 `@executable_path` 解析，不依赖本机绝对路径。
 
