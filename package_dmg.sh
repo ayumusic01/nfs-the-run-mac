@@ -92,7 +92,7 @@ if [ ! -d "$DATA_ROOT/user/B13EBABEBABEBABE" ]; then
   cp -R "$CONTENTS/Resources/initial-save/user" "$DATA_ROOT/"
 fi
 
-export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true --metal_gamma_fetch_blend=false}"
+export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true}"
 exec "$MACOS_DIR/nfsrun" \
   --app.root="$DATA_ROOT" \
   --game_data_root="${NFSRUN_ISO:-$CONTENTS/Resources/nfsrun_zh.iso}" \

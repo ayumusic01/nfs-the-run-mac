@@ -1,0 +1,423 @@
+diff --git a/src/xenia/gpu/metal/metal_pipeline_cache.cc b/src/xenia/gpu/metal/metal_pipeline_cache.cc
+index 180c495..4fce45e 100644
+--- a/src/xenia/gpu/metal/metal_pipeline_cache.cc
++++ b/src/xenia/gpu/metal/metal_pipeline_cache.cc
+@@ -1880,6 +1880,7 @@ bool MetalPipelineCache::InitializeShaderTranslation() {
+   // pass, so it's computed from the rasterized coverage.
+   spirv_features.centroid_from_raster_coverage =
+       command_processor_.device_->supportsShaderBarycentricCoordinates();
++  spirv_features.fragment_subgroup_any = true;
+   // Metal fast-math doesn't guarantee IEEE NaN/Inf preservation.
+   spirv_features.signed_zero_inf_nan_preserve_float32 = false;
+   // Metal fast-math flushes denorms.
+diff --git a/src/xenia/gpu/spirv_shader_translator.cc b/src/xenia/gpu/spirv_shader_translator.cc
+index ae3655f..6da13de 100644
+--- a/src/xenia/gpu/spirv_shader_translator.cc
++++ b/src/xenia/gpu/spirv_shader_translator.cc
+@@ -225,6 +225,11 @@ SpirvShaderTranslator::Features::Features(
+       allow_float_contraction(cvars::spirv_moltenvk_allow_contraction &&
+                               vulkan_device->properties().driverID ==
+                                   VK_DRIVER_ID_MOLTENVK) {
++  // SPV_KHR_subgroup_vote works with SPIR-V 1.0. The core subgroup vote
++  // operations of Vulkan 1.1 need SPIR-V 1.3, which may be worth moving to
++  // with a Vulkan 1.3 or newer baseline.
++  subgroup_vote = vulkan_device->extensions().ext_EXT_shader_subgroup_vote;
++
+   // Check for SPIR-V version override from CVAR.
+   const std::string& override_version = cvars::spirv_version_override;
+   if (override_version == "1.0") {
+@@ -1859,10 +1864,14 @@ void SpirvShaderTranslator::ProcessLoopEndInstruction(
+       builder_->createBinOp(break_is_true ? spv::OpIEqual : spv::OpINotEqual,
+                             type_bool_, loop_count, const_uint_0_);
+   if (instr.is_predicated_break) {
++    // With subgroup votes, the break needs all lanes to match, so breaking on
++    // !p0 continues if p0 is set in any lane.
+     condition = builder_->createBinOp(
+         instr.predicate_condition ? spv::OpLogicalOr : spv::OpLogicalAnd,
+         type_bool_, condition,
+-        builder_->createLoad(var_main_predicate_, spv::NoPrecision));
++        UsesSubgroupVotes()
++            ? SubgroupVotePredicate(true, instr.predicate_condition)
++            : builder_->createLoad(var_main_predicate_, spv::NoPrecision));
+   }
+ 
+   spv::Block& body_block = *builder_->getBuildPoint();
+@@ -2030,7 +2039,8 @@ void SpirvShaderTranslator::ProcessJumpInstruction(
+   } else {
+     type = ParsedExecInstruction::Type::kUnconditional;
+   }
+-  UpdateExecConditionals(type, instr.bool_constant_index, instr.condition);
++  UpdateExecConditionals(type, instr.bool_constant_index, instr.condition,
++                         /*is_jump=*/true);
+ 
+   // UpdateExecConditionals may not necessarily close the instruction-level
+   // predicate check (it's not necessary if the execs are merged), but here the
+@@ -4765,9 +4775,44 @@ spv::Id SpirvShaderTranslator::LoadBoolConstant(uint32_t bool_constant_index) {
+       const_uint_0_);
+ }
+ 
++spv::Id SpirvShaderTranslator::SubgroupVotePredicate(bool condition, bool all) {
++  if (features_.fragment_subgroup_any && is_pixel_shader()) {
++    // All lanes match if none has the opposite predicate.
++    const bool any_condition = condition != all;
++    builder_->addCapability(spv::CapabilityGroupNonUniformVote);
++    spv::Id value = builder_->createLoad(var_main_predicate_, spv::NoPrecision);
++    if (!any_condition) {
++      value = builder_->createUnaryOp(spv::OpLogicalNot, type_bool_, value);
++    }
++    value = builder_->createBinOp(
++        spv::OpGroupNonUniformAny, type_bool_,
++        builder_->makeUintConstant(
++            static_cast<unsigned int>(spv::ScopeSubgroup)),
++        value);
++    return all ? builder_->createUnaryOp(spv::OpLogicalNot, type_bool_, value)
++               : value;
++  }
++  builder_->addExtension("SPV_KHR_subgroup_vote");
++  builder_->addCapability(spv::Capability::SubgroupVoteKHR);
++  spv::Id predicate =
++      builder_->createLoad(var_main_predicate_, spv::NoPrecision);
++  if (!condition) {
++    predicate =
++        builder_->createUnaryOp(spv::OpLogicalNot, type_bool_, predicate);
++  }
++  return builder_->createUnaryOp(
++      all ? spv::Op::OpSubgroupAllKHR : spv::Op::OpSubgroupAnyKHR, type_bool_,
++      predicate);
++}
++
+ void SpirvShaderTranslator::UpdateExecConditionals(
+     ParsedExecInstruction::Type type, uint32_t bool_constant_index,
+-    bool condition) {
++    bool condition, bool is_jump) {
++  PredicateVote predicate_vote = PredicateVote::kPerLane;
++  if (type == ParsedExecInstruction::Type::kPredicated && UsesSubgroupVotes()) {
++    predicate_vote = is_jump ? PredicateVote::kAll : PredicateVote::kAny;
++  }
++
+   // Check if we can merge the new exec with the previous one, or the jump with
+   // the previous exec. The instruction-level predicate check is also merged in
+   // this case.
+@@ -4780,11 +4825,12 @@ void SpirvShaderTranslator::UpdateExecConditionals(
+       return;
+     }
+   } else if (type == ParsedExecInstruction::Type::kPredicated) {
+-    // Can merge predicated with predicated if the conditions are the same and
+-    // the previous exec hasn't modified the predicate register.
++    // Can merge predicated with predicated if the conditions and the votes are
++    // the same and the previous exec hasn't modified the predicate register.
+     if (!cf_exec_predicate_written_ && cf_exec_conditional_merge_ &&
+         cf_exec_bool_constant_or_predicate_ == kCfExecBoolConstantPredicate &&
+-        cf_exec_condition_ == condition) {
++        cf_exec_condition_ == condition &&
++        cf_exec_predicate_vote_ == predicate_vote) {
+       return;
+     }
+   } else {
+@@ -4803,12 +4849,21 @@ void SpirvShaderTranslator::UpdateExecConditionals(
+ 
+   EnsureBuildPointAvailable();
+   spv::Id condition_id;
++  bool branch_condition = condition;
+   if (type == ParsedExecInstruction::Type::kConditional) {
+     condition_id = LoadBoolConstant(bool_constant_index);
+     cf_exec_bool_constant_or_predicate_ = bool_constant_index;
+   } else if (type == ParsedExecInstruction::Type::kPredicated) {
+-    condition_id = builder_->createLoad(var_main_predicate_, spv::NoPrecision);
++    if (predicate_vote == PredicateVote::kPerLane) {
++      condition_id =
++          builder_->createLoad(var_main_predicate_, spv::NoPrecision);
++    } else {
++      condition_id = SubgroupVotePredicate(
++          condition, predicate_vote == PredicateVote::kAll);
++      branch_condition = true;
++    }
+     cf_exec_bool_constant_or_predicate_ = kCfExecBoolConstantPredicate;
++    cf_exec_predicate_vote_ = predicate_vote;
+   } else {
+     assert_unhandled_case(type);
+     return;
+@@ -4820,20 +4875,23 @@ void SpirvShaderTranslator::UpdateExecConditionals(
+                                  spv::SelectionControlDontFlattenMask);
+   spv::Block& inner_block = builder_->makeNewBlock();
+   builder_->createConditionalBranch(
+-      condition_id, condition ? &inner_block : cf_exec_conditional_merge_,
+-      condition ? cf_exec_conditional_merge_ : &inner_block);
++      condition_id,
++      branch_condition ? &inner_block : cf_exec_conditional_merge_,
++      branch_condition ? cf_exec_conditional_merge_ : &inner_block);
+   builder_->setBuildPoint(&inner_block);
+ }
+ 
+ void SpirvShaderTranslator::UpdateInstructionPredication(bool predicated,
+-                                                         bool condition) {
++                                                         bool condition,
++                                                         PredicateVote vote) {
+   if (!predicated) {
+     CloseInstructionPredication();
+     return;
+   }
+ 
+   if (cf_instruction_predicate_merge_) {
+-    if (cf_instruction_predicate_condition_ == condition) {
++    if (cf_instruction_predicate_condition_ == condition &&
++        cf_instruction_predicate_vote_ == vote) {
+       // Already in the needed instruction-level conditional.
+       return;
+     }
+@@ -4843,17 +4901,28 @@ void SpirvShaderTranslator::UpdateInstructionPredication(bool predicated,
+   // If the instruction predicate condition is the same as the exec predicate
+   // condition, no need to open a check. However, if there was a `setp` prior
+   // to this instruction, the predicate value now may be different than it was
+-  // in the beginning of the exec.
++  // in the beginning of the exec. An exec run by the whole subgroup if any lane
++  // passes still needs the check per lane.
+   if (!cf_exec_predicate_written_ && cf_exec_conditional_merge_ &&
+       cf_exec_bool_constant_or_predicate_ == kCfExecBoolConstantPredicate &&
+-      cf_exec_condition_ == condition) {
++      cf_exec_condition_ == condition &&
++      (cf_exec_predicate_vote_ != PredicateVote::kAny ||
++       vote == PredicateVote::kAny)) {
+     return;
+   }
+ 
+   cf_instruction_predicate_condition_ = condition;
++  cf_instruction_predicate_vote_ = vote;
+   EnsureBuildPointAvailable();
+-  spv::Id predicate_id =
+-      builder_->createLoad(var_main_predicate_, spv::NoPrecision);
++  spv::Id predicate_id;
++  bool branch_condition = condition;
++  if (vote == PredicateVote::kPerLane) {
++    predicate_id = builder_->createLoad(var_main_predicate_, spv::NoPrecision);
++  } else {
++    predicate_id =
++        SubgroupVotePredicate(condition, vote == PredicateVote::kAll);
++    branch_condition = true;
++  }
+   spv::Block& predicated_block = builder_->makeNewBlock();
+   cf_instruction_predicate_merge_ = new spv::Block(
+       builder_->getUniqueId(), builder_->getBuildPoint()->getParent());
+@@ -4861,8 +4930,8 @@ void SpirvShaderTranslator::UpdateInstructionPredication(bool predicated,
+                                  spv::SelectionControlMaskNone);
+   builder_->createConditionalBranch(
+       predicate_id,
+-      condition ? &predicated_block : cf_instruction_predicate_merge_,
+-      condition ? cf_instruction_predicate_merge_ : &predicated_block);
++      branch_condition ? &predicated_block : cf_instruction_predicate_merge_,
++      branch_condition ? cf_instruction_predicate_merge_ : &predicated_block);
+   builder_->setBuildPoint(&predicated_block);
+ }
+ 
+diff --git a/src/xenia/gpu/spirv_shader_translator.h b/src/xenia/gpu/spirv_shader_translator.h
+index 1822604..27c697f 100644
+--- a/src/xenia/gpu/spirv_shader_translator.h
++++ b/src/xenia/gpu/spirv_shader_translator.h
+@@ -732,6 +732,12 @@ class SpirvShaderTranslator : public ShaderTranslator {
+ 
+     bool demote_to_helper_invocation;
+ 
++    // VK_EXT_shader_subgroup_vote, to decide predicated control flow for the
++    // whole subgroup like the Xenos does for its vector.
++    bool subgroup_vote = false;
++    // The same in pixel shaders only, voting with OpGroupNonUniformAny.
++    bool fragment_subgroup_any = false;
++
+     bool fragment_shader_barycentric;
+ 
+     // Metal MSC maps descriptor set 9 to named function constants.
+@@ -967,6 +973,12 @@ class SpirvShaderTranslator : public ShaderTranslator {
+                Shader::HostVertexShaderType::kRectangleListAsTriangleStrip;
+   }
+ 
++  // Whether predicated control flow is decided for the whole subgroup.
++  bool UsesSubgroupVotes() const {
++    return features_.subgroup_vote ||
++           (features_.fragment_subgroup_any && is_pixel_shader());
++  }
++
+   // The host render target path's fields of the pixel modification. The FSI
+   // path keeps the EDRAM ROP's specialization in those same bits, so reading
+   // them there is a bug - assert rather than leave it to review.
+@@ -1062,11 +1074,19 @@ class SpirvShaderTranslator : public ShaderTranslator {
+   // float24 conversion, or the host RT decal bias path.
+   void CompleteFragmentShader_DSV_DepthTo24Bit();
+ 
+-  // Updates the current flow control condition (to be called in the beginning
+-  // of exec and in jumps), closing the previous conditionals if needed.
+-  // However, if the condition is not different, the instruction-level predicate
+-  // conditional also won't be closed - this must be checked separately if
+-  // needed (for example, in jumps).
++  // Which lanes pass a predicate check.
++  enum class PredicateVote {
++    // Each lane where the predicate matches.
++    kPerLane,
++    // The whole subgroup if the predicate matches in any lane.
++    kAny,
++    // The whole subgroup only if the predicate matches in all lanes.
++    kAll,
++  };
++  // Whether the predicate equals the condition in any or in all lanes of the
++  // subgroup.
++  spv::Id SubgroupVotePredicate(bool condition, bool all);
++
+   // Whether the guest control flow is emitted as the program counter switch in
+   // the main loop, rather than as structured selections and loops.
+   bool UsesMainSwitch() const {
+@@ -1093,11 +1113,21 @@ class SpirvShaderTranslator : public ShaderTranslator {
+   spv::Id LoadBoolConstant(uint32_t bool_constant_index);
+   spv::Id GetVertexFetchEndian(uint32_t vertex_fetch_constant_index);
+ 
++  // Updates the current flow control condition (to be called in the beginning
++  // of exec and in jumps), closing the previous conditionals if needed.
++  // However, if the condition is not different, the instruction-level predicate
++  // conditional also won't be closed - this must be checked separately if
++  // needed (for example, in jumps).
++  // With subgroup votes, a predicated exec runs if any lane passes, and a
++  // predicated jump is taken only if all lanes pass.
+   void UpdateExecConditionals(ParsedExecInstruction::Type type,
+-                              uint32_t bool_constant_index, bool condition);
++                              uint32_t bool_constant_index, bool condition,
++                              bool is_jump = false);
+   // Opens or reopens the predicate check conditional for the instruction.
+   // Should be called before processing a non-control-flow instruction.
+-  void UpdateInstructionPredication(bool predicated, bool condition);
++  void UpdateInstructionPredication(
++      bool predicated, bool condition,
++      PredicateVote vote = PredicateVote::kPerLane);
+   // Closes the instruction-level predicate conditional if it's open, useful if
+   // a control flow instruction needs to do some code which needs to respect the
+   // current exec conditional, but can't itself be predicated.
+@@ -1998,9 +2028,13 @@ class SpirvShaderTranslator : public ShaderTranslator {
+   // When cf_exec_conditional_merge_ is not null, the expected bool constant or
+   // predicate value for the current exec conditional.
+   bool cf_exec_condition_;
++  // Which lanes pass the exec conditional when it's based on the predicate.
++  PredicateVote cf_exec_predicate_vote_ = PredicateVote::kPerLane;
+   // When cf_instruction_predicate_merge_ is not null, the expected predicate
+   // value for the current or the last instruction.
+   bool cf_instruction_predicate_condition_;
++  // Which lanes pass the instruction-level conditional when it's open.
++  PredicateVote cf_instruction_predicate_vote_ = PredicateVote::kPerLane;
+   // Whether there was a `setp` in the current exec before the current
+   // instruction, thus instruction-level predicate value can be different than
+   // the exec-level predicate value, and can't merge two execs with the same
+diff --git a/src/xenia/gpu/spirv_shader_translator_fetch.cc b/src/xenia/gpu/spirv_shader_translator_fetch.cc
+index 7a9d137..3159a8d 100644
+--- a/src/xenia/gpu/spirv_shader_translator_fetch.cc
++++ b/src/xenia/gpu/spirv_shader_translator_fetch.cc
+@@ -626,7 +626,36 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
+   if (BisectSkipsInstruction()) {
+     return;
+   }
+-  UpdateInstructionPredication(instr.is_predicated, instr.predicate_condition);
++  // With subgroup votes, a predicated fetch taking gradients from the
++  // coordinates runs for the whole subgroup if any lane passes, so the
++  // gradients come from the whole quad, and only the passing lanes store the
++  // result.
++  bool whole_quad_fetch =
++      instr.is_predicated && is_pixel_shader() && UsesSubgroupVotes() &&
++      (instr.opcode == ucode::FetchOpcode::kGetTextureGradients ||
++       ((instr.opcode == ucode::FetchOpcode::kTextureFetch ||
++         instr.opcode == ucode::FetchOpcode::kGetTextureComputedLod ||
++         instr.opcode == ucode::FetchOpcode::kGetTextureBorderColorFrac) &&
++        TextureFetchUsesComputedLod(instr)));
++  UpdateInstructionPredication(
++      instr.is_predicated, instr.predicate_condition,
++      whole_quad_fetch ? PredicateVote::kAny : PredicateVote::kPerLane);
++  auto store_result = [&](spv::Id value) {
++    if (!whole_quad_fetch) {
++      StoreResult(instr.result, value);
++      return;
++    }
++    spv::Id predicate =
++        builder_->createLoad(var_main_predicate_, spv::NoPrecision);
++    if (!instr.predicate_condition) {
++      predicate =
++          builder_->createUnaryOp(spv::OpLogicalNot, type_bool_, predicate);
++    }
++    SpirvBuilder::IfBuilder predicate_if(
++        predicate, spv::SelectionControlMaskNone, *builder_);
++    StoreResult(instr.result, value);
++    predicate_if.makeEndIf();
++  };
+ 
+   EnsureBuildPointAvailable();
+ 
+@@ -695,8 +724,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
+     // Nothing to fetch, only constant 0/1 writes - simplify the rest of the
+     // function so it doesn't have to handle this case.
+     if (used_result_components) {
+-      StoreResult(instr.result,
+-                  const_float_vectors_0_[used_result_component_count - 1]);
++      store_result(const_float_vectors_0_[used_result_component_count - 1]);
+     }
+     return;
+   }
+@@ -761,8 +789,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
+           "getCompTexLOD used with explicit LOD or gradients - contradicts "
+           "MSDN",
+           false);
+-      StoreResult(instr.result,
+-                  const_float_vectors_0_[used_result_component_count - 1]);
++      store_result(const_float_vectors_0_[used_result_component_count - 1]);
+       return;
+     }
+ 
+@@ -833,8 +860,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
+       }
+       if (!bindings_set_up) {
+         // Too many image or sampler bindings used.
+-        StoreResult(instr.result,
+-                    const_float_vectors_0_[used_result_component_count - 1]);
++        store_result(const_float_vectors_0_[used_result_component_count - 1]);
+         return;
+       }
+       sampler = builder_->createLoad(sampler_bindings_[sampler_index].variable,
+@@ -3208,7 +3234,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
+     xe::bit_scan_forward(used_result_components, &result_component_index);
+     result_vector = result[result_component_index];
+   }
+-  StoreResult(instr.result, result_vector);
++  store_result(result_vector);
+   BisectSnapshotAfterInstruction();
+ }
+ 
+diff --git a/src/xenia/ui/metal/metal_presenter.mm b/src/xenia/ui/metal/metal_presenter.mm
+index e1460d2..03c2ae3 100644
+--- a/src/xenia/ui/metal/metal_presenter.mm
++++ b/src/xenia/ui/metal/metal_presenter.mm
+@@ -61,7 +61,7 @@
+             "Metal");
+ DEFINE_bool(metal_presenter_debug_markers, false,
+             "Add Metal debug markers for presenter passes and conversions.", "Metal");
+-DEFINE_bool(metal_allow_tearing, true,
++DEFINE_bool(metal_allow_tearing, false,
+             "Disable CAMetalLayer vsync so presents are not gated by the compositor. "
+             "Required for framerate_limit to behave as the authoritative pacer on "
+             "macOS; may introduce visible tearing if framerate_limit is disabled or "
+diff --git a/src/xenia/ui/vulkan/vulkan_device.cc b/src/xenia/ui/vulkan/vulkan_device.cc
+index 966d9df..1e3121b 100644
+--- a/src/xenia/ui/vulkan/vulkan_device.cc
++++ b/src/xenia/ui/vulkan/vulkan_device.cc
+@@ -198,6 +198,8 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+     // #15.
+     XE_UI_VULKAN_LOCAL_PROMOTED_EXTENSION(KHR_sampler_mirror_clamp_to_edge, 1,
+                                           2)
++    // #66.
++    XE_UI_VULKAN_STRUCT_EXTENSION(EXT_shader_subgroup_vote)
+     // #70. Must be enabled for VK_KHR_sampler_ycbcr_conversion.
+     XE_UI_VULKAN_LOCAL_PROMOTED_EXTENSION(KHR_maintenance1, 1, 1)
+     // #141.
+diff --git a/src/xenia/ui/vulkan/vulkan_device.h b/src/xenia/ui/vulkan/vulkan_device.h
+index 19cce8d..2b8a347 100644
+--- a/src/xenia/ui/vulkan/vulkan_device.h
++++ b/src/xenia/ui/vulkan/vulkan_device.h
+@@ -227,6 +227,7 @@ class VulkanDevice {
+   // `ext_major_minor_` prefix rather than `ext_`).
+   struct Extensions {
+     bool ext_KHR_swapchain = false;                     // #2
++    bool ext_EXT_shader_subgroup_vote = false;          // #66
+     bool ext_1_1_KHR_dedicated_allocation = false;      // #128
+     bool ext_EXT_shader_stencil_export = false;         // #141
+     bool ext_EXT_sample_locations = false;              // #144

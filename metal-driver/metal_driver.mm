@@ -388,10 +388,17 @@ void OnGuestOutputRefreshed() {
     ReportThreadTime(seconds);
     // Shaders saved by earlier runs are rebuilt in the background after launch; until that is
     // done, a draw can still wait on one of them.
-    const auto stored = xe::gpu::metal::SampleCompileActivity();
+    const auto& activity = xe::gpu::metal::compile_activity;
+    const uint64_t storage_total = activity.storage_total.load(std::memory_order_relaxed);
+    const uint64_t storage_requests_done =
+        activity.storage_requests_done.load(std::memory_order_relaxed);
+    const uint64_t storage_requests = activity.storage_requests.load(std::memory_order_relaxed);
+    const uint64_t queued = activity.queued.load(std::memory_order_relaxed);
+    const uint64_t finished = activity.finished.load(std::memory_order_relaxed);
     REXGPU_INFO("Metal: shader store holds {} pipelines; reload {} of {}{}; backlog {}",
-                stored.storage_total, stored.storage_requests_done, stored.storage_requests,
-                stored.storage_loading ? " (still loading)" : "", stored.queued - stored.finished);
+                storage_total, storage_requests_done, storage_requests,
+                activity.storage_loading.load(std::memory_order_relaxed) ? " (still loading)" : "",
+                queued - finished);
     frames = 0;
     late_frames = 0;
     longest_ms = 0.0;
@@ -417,6 +424,18 @@ void ApplyRendererOptions() {
   static std::vector<std::string> words{"rexgpu-xenos-metal"};
   std::istringstream stream(text);
   for (std::string word; stream >> word;) {
+    // Drop options removed by newer XeniOS revisions so an older launcher
+    // configuration never aborts startup on an unknown cvar.
+    if (word.rfind("--", 0) == 0) {
+      std::string name = word.substr(2);
+      const auto eq = name.find('=');
+      if (eq != std::string::npos) {
+        name.resize(eq);
+      }
+      if (!cvar::ConfigVars || !cvar::ConfigVars->count(name)) {
+        continue;
+      }
+    }
     words.push_back(word);
   }
   static std::vector<char*> pointers;
@@ -686,8 +705,10 @@ extern "C" __attribute__((visibility("default"))) uint64_t RexMetalGpuBusyNanose
 
 // Shaders and pipelines waiting to compile, which is when the picture stutters.
 extern "C" __attribute__((visibility("default"))) uint64_t RexMetalShaderBacklog() {
-  const xe::gpu::metal::CompileActivitySample sample = xe::gpu::metal::SampleCompileActivity();
-  return sample.queued > sample.finished ? sample.queued - sample.finished : 0;
+  const auto& activity = xe::gpu::metal::compile_activity;
+  const uint64_t queued = activity.queued.load(std::memory_order_relaxed);
+  const uint64_t finished = activity.finished.load(std::memory_order_relaxed);
+  return queued > finished ? queued - finished : 0;
 }
 
 // While the stored shaders and pipelines are rebuilt before the first draw: true, with the
@@ -697,9 +718,12 @@ extern "C" __attribute__((visibility("default"))) bool RexMetalShaderPrebuildPro
   if (!hosted::metal::g_prebuild_active.load(std::memory_order_relaxed)) {
     return false;
   }
-  const xe::gpu::metal::CompileActivitySample sample = xe::gpu::metal::SampleCompileActivity();
-  *done = sample.storage_requests_done;
-  *total = std::max({sample.storage_requests, sample.storage_total, sample.storage_requests_done});
+  const auto& activity = xe::gpu::metal::compile_activity;
+  const uint64_t requests_done = activity.storage_requests_done.load(std::memory_order_relaxed);
+  const uint64_t requests = activity.storage_requests.load(std::memory_order_relaxed);
+  const uint64_t stored_total = activity.storage_total.load(std::memory_order_relaxed);
+  *done = requests_done;
+  *total = std::max({requests, stored_total, requests_done});
   return true;
 }
 

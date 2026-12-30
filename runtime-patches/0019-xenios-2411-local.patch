@@ -1,0 +1,38 @@
+diff --git a/src/xenia/patcher/CMakeLists.txt b/src/xenia/patcher/CMakeLists.txt
+index 4b0388d..de50c41 100644
+--- a/src/xenia/patcher/CMakeLists.txt
++++ b/src/xenia/patcher/CMakeLists.txt
+@@ -7,12 +7,14 @@ xe_embed_compressed_bundle(xenia-patcher
+     "${XENIA_DATA_REPOS_DIR}/game-patches/patches" patches)
+ # The assembler's table, and its words for every bundled block (for the
+ # tests), from the game-patches checkout's own tools.
+-execute_process(
+-    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/tools/build/patch_asm_table.py"
+-        "${XENIA_DATA_REPOS_DIR}/game-patches" "${CMAKE_CURRENT_BINARY_DIR}"
+-    RESULT_VARIABLE _xe_asm_result)
+-if(NOT _xe_asm_result EQUAL 0)
+-  message(FATAL_ERROR "patch_asm_table.py failed")
++if(EXISTS "${XENIA_DATA_REPOS_DIR}/game-patches/patch.py")
++  execute_process(
++      COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/tools/build/patch_asm_table.py"
++          "${XENIA_DATA_REPOS_DIR}/game-patches" "${CMAKE_CURRENT_BINARY_DIR}"
++      RESULT_VARIABLE _xe_asm_result)
++  if(NOT _xe_asm_result EQUAL 0)
++    message(FATAL_ERROR "patch_asm_table.py failed")
++  endif()
+ endif()
+ target_include_directories(xenia-patcher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+diff --git a/src/xenia/ui/metal/metal_presenter.mm b/src/xenia/ui/metal/metal_presenter.mm
+index ffe78ee..f64a670 100644
+--- a/src/xenia/ui/metal/metal_presenter.mm
++++ b/src/xenia/ui/metal/metal_presenter.mm
+@@ -57,7 +57,7 @@
+ 
+ DEFINE_bool(metal_presenter_use_metalfx, false,
+             "Use MetalFX spatial scaling when upscaling guest output.", "Metal");
+-DEFINE_bool(metal_allow_tearing, true,
++DEFINE_bool(metal_allow_tearing, false,
+             "Disable CAMetalLayer vsync so presents are not gated by the compositor. "
+             "Required for framerate_limit to behave as the authoritative pacer on "
+             "macOS; may introduce visible tearing if framerate_limit is disabled or "

@@ -7,11 +7,10 @@ set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$ROOT/local/mac-run"
 # Extra XeniOS Metal renderer options (parsed by ApplyRendererOptions in metal_driver.mm).
-# Default: 2x internal draw resolution (2560x1440) + MetalFX spatial upscaling, plus
-# --metal_gamma_fetch_blend=false so 8_8_8_8_GAMMA targets use 16-bit linear storage
-# (restores car paint reflections/highlights and proper tonal contrast).
+# Default: 2x internal draw resolution (2560x1440) + MetalFX spatial upscaling,
+# on the XeniOS 2.4.11 canonical EDRAM Metal backend.
 # Set NFSRUN_METAL_OPTIONS="" to fall back to stock 1x 720p bilinear output.
-export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true --metal_gamma_fetch_blend=false}"
+export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true}"
 exec "$ROOT/local/build-mac/nfsrun" \
   --app.root="$ROOT/local/mac-run" \
   --game_data_root="$ROOT/../nfsrun_zh.iso" \

@@ -16,7 +16,7 @@
 | 垂直同步 | 开启（`metal_allow_tearing=false`） |
 | 画质 | 默认 2x 内部渲染（2560×1440）+ MetalFX 空间超分 + 16-bit linear gamma |
 | 调试 HUD | F6 切换 Metal 性能 HUD（F9 被 macOS 占用） |
-| 已知差距 | 车辆漆面环境反射/高光弱于 macXenos 模拟器（XeniOS 与 macXenos 的 EDRAM 后端代际差异） |
+| 图形后端 | XeniOS 2.4.11（`3542f0304`）Metal 后端，含 canonical EDRAM 与立方体贴图绑定修复，车辆漆面反射与模拟器一致 |
 
 ## 目录布局约定
 
@@ -84,14 +84,16 @@ cmake --install local/rexglue-build
 
 ### 3. 编译 XeniOS Metal 图形驱动
 
-XeniOS 按自己的方式构建 macOS arm64 Release（Ninja，关闭 LTO）。然后：
+使用 XeniOS 2.4.11 对应提交 `3542f0304`（含 `[Metal] Bind cube textures as the shaders declare them` 反射修复），应用 `runtime-patches/0019-xenios-2411-local.patch`，按 XeniOS 自身方式构建 macOS arm64 Release（Ninja，关闭 LTO）。然后：
 
 ```sh
 XENIOS_SOURCE=/path/to/XeniOS \
 XENIOS_BUILD=/path/to/XeniOS/mac-release-build \
+XENIOS_LIB_DIR=/path/to/XeniOS/mac-release-build/obj/macOS/Release \
+XENIOS_NINJA_FILE=build-Release.ninja \
 REXGLUE_SDK="$PWD/local/rexglue-sdk" \
 REXGLUE_SOURCE="$PWD/local/rexglue-source" \
-  sh metal-driver/build-mac.sh
+  sh metal-driver/build-mac-2411.sh
 ```
 
 该脚本用 [metal-driver/shim](metal-driver/shim) 替身头文件重编 XeniOS 的 GPU 源文件，再与 `metal-driver/metal_driver.mm`、`imgui_overlay.mm` 链接成：
@@ -125,7 +127,7 @@ sh run_native_zh.sh
 - `--gpu.driver=metal --apu.driver=remoteio --apu.force_stereo=true`
 - `--kernel.headless=true --kernel.user_language=8`
 - `--hid.mnk_mode=true --hid.shared_pads=true --ui.bind.debug=F6`
-- `REX_METAL_OPTIONS="--draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true --metal_gamma_fetch_blend=false"`
+- `REX_METAL_OPTIONS="--draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true"`
 
 画质调整：设 `NFSRUN_METAL_OPTIONS=""` 可回到 1x 720p 输出；也可按需调整 `--draw_resolution_scale_*` 或 MetalFX 参数。存档与着色器缓存位于 `local/mac-run/`，可复制到 macXenos 的存档目录互通进度。
 
@@ -157,7 +159,7 @@ xattr -dr com.apple.quarantine "/Volumes/NFS The Run (macOS arm64)/NFS The Run.a
 | --- | --- |
 | `stage.py`, `disc-manifest.json`, `nfsrun_manifest.toml`, `templates/` | 镜像校验、提取与 ReXGlue codegen 输入 |
 | `mac-app/` | macOS 宿主入口、输入脚本、RemoteIO 音频实现 |
-| `metal-driver/` | XeniOS Metal 驱动桥接、替身头文件、重编与链接脚本；`build-mac-macxenos.sh` 等为 macXenos 后端实验（未启用） |
+| `metal-driver/` | XeniOS Metal 驱动桥接、替身头文件、重编与链接脚本；`build-mac-2411.sh` 为 XeniOS 2.4.11 构建脚本；`build-mac-macxenos.sh` 等为 macXenos 后端实验（未启用） |
 | `game-fixes/` | 4 处 guest 事件同步 hook；`disabled/` 为已停用的 Autolog 跳过尝试 |
 | `runtime-patches/` | 应用于 ReXGlue 0.13.1 源码的运行时补丁 |
 | `run_native_zh.sh` | 原生版启动脚本 |
@@ -170,6 +172,7 @@ xattr -dr com.apple.quarantine "/Volumes/NFS The Run (macOS arm64)/NFS The Run.a
 - **Guest 事件 hook**：`sub_8309D8E0` / `sub_830A17B0`（splash）与 `sub_82FAF070` / `sub_82FB2CB8`（main），使游戏自建事件头与宿主事件状态同步，避免过场后音频客户端关闭导致黑屏。
 - **音频**：RemoteIO 32 ms ring buffer + `USER_INTERACTIVE` mixer 每 5.33 ms pump，CoreAudio 回调只读 ring，根治破音与音画漂移。
 - **着色器**：默认同步编译 + 启动时预建已存储管线（`renderer_options.h`），避免首次进入场景时出现黑闪或占位绘制。
+- **XeniOS 2.4.11 升级**：图形驱动整体对齐到 2.4.11（`3542f0304`），先前单独回移 `1af7fe9e1` 的两行 cube 修复会因配套纹理缓存未同步而崩溃，因此改为整体升级源码树；`runtime-patches/0019-xenios-2411-local.patch` 提供 vsync 默认值和 patcher CMake 保护。
 - **macXenos 后端实验**：`metal-driver/shim-macxenos/`、`metal_driver_macxenos.mm`、`recompile_macxenos.py`、`build-mac-macxenos.sh` 是替换整个图形后端的尝试，已成功链接但实测首帧卡在 canonical EDRAM/memexport 阶段（ReXGlue 的 `GpuHost` 缺少完整模拟器的页保护与读监视模型），故未启用。默认驱动仍为 XeniOS Metal。
 
 ## 致谢与许可
