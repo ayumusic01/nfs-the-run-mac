@@ -159,7 +159,7 @@ xattr -dr com.apple.quarantine "/Volumes/NFS The Run (macOS arm64)/NFS The Run.a
 | `mac-app/` | macOS 宿主入口、输入脚本、RemoteIO 音频实现 |
 | `metal-driver/` | XeniOS Metal 驱动桥接、替身头文件、重编与链接脚本；`build-mac-macxenos.sh` 等为 macXenos 后端实验（未启用） |
 | `game-fixes/` | 4 处 guest 事件同步 hook；`disabled/` 为已停用的 Autolog 跳过尝试 |
-| `runtime-patches/` | 应用于 ReXGlue 0.13.1 与 XeniOS Metal 源码的运行时补丁 |
+| `runtime-patches/` | 应用于 ReXGlue 0.13.1 源码的运行时补丁 |
 | `run_native_zh.sh` | 原生版启动脚本 |
 | `package_dmg.sh` | 自包含 .app 与 DMG 打包脚本 |
 | `tools/` | 镜像校验、着色器库合并、按键注入辅助工具 |
@@ -170,7 +170,6 @@ xattr -dr com.apple.quarantine "/Volumes/NFS The Run (macOS arm64)/NFS The Run.a
 - **Guest 事件 hook**：`sub_8309D8E0` / `sub_830A17B0`（splash）与 `sub_82FAF070` / `sub_82FB2CB8`（main），使游戏自建事件头与宿主事件状态同步，避免过场后音频客户端关闭导致黑屏。
 - **音频**：RemoteIO 32 ms ring buffer + `USER_INTERACTIVE` mixer 每 5.33 ms pump，CoreAudio 回调只读 ring，根治破音与音画漂移。
 - **着色器**：默认同步编译 + 启动时预建已存储管线（`renderer_options.h`），避免首次进入场景时出现黑闪或占位绘制。
-- **立方体贴图反射修复**：`runtime-patches/0018-metal-cube-texture-binding.patch` 将 `metal_argument_binder.cc` 中错误以 `MTL::TextureTypeCubeArray` 绑定的环境立方体贴图改回 `MTL::TextureTypeCube`（对应上游 XeniOS 提交 `1af7fe9e1`）。旧绑定在 Apple GPU 上会让多数 cube fetch 取错 texel，导致所有车辆漆面失去环境反射与基于图像的照明；此补丁使原生版反射与 XeniOS 2.4.11 一致。
 - **macXenos 后端实验**：`metal-driver/shim-macxenos/`、`metal_driver_macxenos.mm`、`recompile_macxenos.py`、`build-mac-macxenos.sh` 是替换整个图形后端的尝试，已成功链接但实测首帧卡在 canonical EDRAM/memexport 阶段（ReXGlue 的 `GpuHost` 缺少完整模拟器的页保护与读监视模型），故未启用。默认驱动仍为 XeniOS Metal。
 
 ## 致谢与许可
