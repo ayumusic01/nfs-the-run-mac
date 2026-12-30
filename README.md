@@ -14,7 +14,7 @@
 | 帧率 | 稳定 30 FPS，为游戏自身帧率锁（Xbox 360 原版与 macXenos 同样为 30 FPS） |
 | 音频 | RemoteIO 32 ms ring buffer + 定时 pumping，无破音、无音画不同步 |
 | 垂直同步 | 开启（`metal_allow_tearing=false`） |
-| 画质 | 默认 2x 内部渲染（1280×720）+ MetalFX 空间超分至 2560×1440 |
+| 画质 | 原生 1280×720 渲染 + MetalFX 空间超分至窗口尺寸（2560×1440）+ FXAA 3.11 extreme + 16x 各向异性过滤 |
 | 调试 HUD | F6 切换游戏内调试信息；Fn+Shift+F9（或 Shift+F9）开关系统 Metal 性能 HUD，默认开启 |
 | 图形后端 | XeniOS 2.4.11（`3542f0304`）Metal 后端，含 canonical EDRAM 与立方体贴图绑定修复，车辆漆面反射与模拟器一致 |
 
@@ -127,9 +127,9 @@ sh run_native_zh.sh
 - `--gpu.driver=metal --apu.driver=remoteio --apu.force_stereo=true`
 - `--kernel.headless=true --kernel.user_language=8`
 - `--hid.mnk_mode=true --hid.shared_pads=true --ui.bind.debug=F6`
-- `REX_METAL_OPTIONS="--draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true"`
+- `REX_METAL_OPTIONS="--metal_presenter_use_metalfx=true --postprocess_antialiasing=fxaa_extreme --anisotropic_override=5"`
 
-画质调整：设 `NFSRUN_METAL_OPTIONS=""` 可回到 1x 720p 输出；也可按需调整 `--draw_resolution_scale_*` 或 MetalFX 参数。存档与着色器缓存位于 `local/mac-run/`，可复制到 macXenos 的存档目录互通进度。
+画质说明：XeniOS 2.4.11 的 canonical EDRAM Metal 后端不实现 `draw_resolution_scale`，3D 内部渲染固定为游戏原生 1280×720；MetalFX 空间超分将其放大到窗口尺寸，FXAA 3.11 extreme 与 16x 各向异性过滤用于改善边缘锯齿和斜向纹理清晰度。设 `NFSRUN_METAL_OPTIONS=""` 可关闭超分与后处理，回到 720p 双线性输出。存档与着色器缓存位于 `local/mac-run/`，可复制到 macXenos 的存档目录互通进度。
 
 系统 Metal 性能 HUD：启动脚本默认导出 `MTL_HUD_ENABLED=1` 开启 HUD，在游戏窗口按 **Fn+Shift+F9**（或 Shift+F9）即可开关；设 `NFSRUN_METAL_HUD=0` 可关闭，单独按 F9 是 macOS 多媒体键。注意 F6 是游戏自带的 Guest 调试叠加层，与系统 Metal HUD 不同。
 
