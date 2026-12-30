@@ -25,6 +25,8 @@ fi
 
 rm -rf "$STAGE" "$OUT"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources/initial-save"
+# Convenience drop target so users can drag the app straight into Applications.
+ln -s /Applications "$STAGE/Applications"
 
 # Copy the executable and every runtime dylib except the unused path-2 / Vulkan / null backends.
 cp "$BIN/nfsrun" "$CONTENTS/MacOS/"
@@ -130,7 +132,8 @@ cat > "$STAGE/使用说明.txt" <<'EOF'
 ======================================================================
 
 【运行】
-1. 将 "极品飞车16：亡命狂飙(繁体中文版).app" 拖到“应用程序”文件夹，或直接双击打开。
+1. 将 "极品飞车16：亡命狂飙(繁体中文版).app" 拖到本 DMG 内的 "Applications"
+   快捷方式（即系统“应用程序”文件夹），或直接双击打开。
 2. 游戏数据 (nfsrun_zh.iso) 与存档已包含在 .app 内，无需另外安装或配置。
 3. 首次启动会把当前存档复制到：
    ~/Library/Application Support/NFSTheRunNative/
@@ -162,6 +165,10 @@ cat > "$STAGE/使用说明.txt" <<'EOF'
 【已知说明】
 - 基于 XeniOS 2.4.11 Metal 后端，车辆漆面环境反射已修复，与 macXenos 对照接近。
 - 音频已使用 RemoteIO 缓冲，无破音与音画不同步；垂直同步已开启。
+
+【项目仓库】
+https://github.com/ayumusic01/nfs-the-run-mac
+内含完整编译配方、驱动桥接、补丁与打包脚本（不含任何游戏文件）。
 EOF
 
 # Ad-hoc sign the binaries and the bundle so macOS accepts them on other machines.
@@ -175,7 +182,7 @@ codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 echo "Staging complete: $APP"
 echo "Creating compressed DMG: $OUT"
 hdiutil create -srcfolder "$STAGE" -volname "$VOLNAME" -format UDZO \
-  -imagekey zlib-level=1 -ov "$OUT"
+  -imagekey zlib-level=9 -ov "$OUT"
 echo "Verifying DMG..."
 hdiutil verify "$OUT"
 echo "Done: $OUT"
