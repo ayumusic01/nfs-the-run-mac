@@ -69,6 +69,8 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>MetalHudEnabled</key>
+  <true/>
   <key>LSArchitecturePriority</key>
   <array>
     <string>arm64</string>
@@ -92,7 +94,17 @@ if [ ! -d "$DATA_ROOT/user/B13EBABEBABEBABE" ]; then
   cp -R "$CONTENTS/Resources/initial-save/user" "$DATA_ROOT/"
 fi
 
-export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true}"
+# Arm Metal Performance HUD for this app domain so Fn+Shift+F9 toggles it.
+# Scoped to this bundle ID only; does not affect other Metal apps.
+defaults write com.native.nfsrun.the-run MetalHUDForceEnabled -bool YES 2>/dev/null || true
+
+export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---metal_presenter_use_metalfx=true --postprocess_antialiasing=fxaa_extreme --anisotropic_override=5}"
+# Arm Apple's Metal Performance HUD unconditionally (env var is inherited by
+# nfsrun even when launched through this shell wrapper), then toggle with
+# Fn+Shift+F9 / Shift+F9. Set NFSRUN_METAL_HUD=0 to disable.
+if [ "${NFSRUN_METAL_HUD:-1}" != "0" ]; then
+  export MTL_HUD_ENABLED=1
+fi
 exec "$MACOS_DIR/nfsrun" \
   --app.root="$DATA_ROOT" \
   --game_data_root="${NFSRUN_ISO:-$CONTENTS/Resources/nfsrun_zh.iso}" \
@@ -127,10 +139,15 @@ cat > "$STAGE/使用说明.txt" <<'EOF'
 
 【操作】
 - 键鼠或手柄均可（支持 Xbox / PlayStation 手柄）
-- F6：切换 Metal 性能 HUD
-- 若想改变画质：可在终端用 NFSRUN_METAL_OPTIONS 环境变量覆盖默认参数，
-  默认为 2x 内部渲染 + MetalFX 空间超分 + 16-bit linear gamma。
-  设为空可回到 1x 720p 原生输出。
+- F6：游戏内调试信息（Guest FPS / 渲染统计）
+- 系统 Metal 性能 HUD（M4 / GPU / MetalFX 等）：启动时已通过 MTL_HUD_ENABLED=1
+  默认开启，在游戏窗口按 Fn+Shift+F9（或 Shift+F9）可开关 HUD。
+  若不需要默认显示，可用 NFSRUN_METAL_HUD=0 启动；单独按 F9 是 macOS 多媒体键。
+- 画质：XeniOS 2.4.11 canonical EDRAM Metal 后端以游戏原生 1280x720 渲染，
+  再由 MetalFX 空间超分放大到窗口尺寸，并叠加 FXAA 3.11 extreme 抗锯齿与
+  16x 各向异性过滤以改善锯齿和斜向纹理清晰度。
+  若想改变画质：可用 NFSRUN_METAL_OPTIONS 环境变量覆盖默认参数（设为空则
+  关闭 MetalFX/FXAA，回到 720p 双线性输出）。
 
 【首次打开被 Gatekeeper 拦截时】
 本程序为 ad-hoc 签名、未经 Apple 公证。若提示“无法打开，因为来自身份不明的开发者”：
@@ -139,7 +156,7 @@ cat > "$STAGE/使用说明.txt" <<'EOF'
   xattr -dr com.apple.quarantine "/Volumes/NFS The Run (macOS arm64)/NFS The Run.app"
 
 【已知说明】
-- 车辆漆面环境反射/高光会比 macXenos 模拟器略弱，属图形后端差异，不影响游玩。
+- 基于 XeniOS 2.4.11 Metal 后端，车辆漆面环境反射已修复，与 macXenos 对照接近。
 - 音频已使用 RemoteIO 缓冲，无破音与音画不同步；垂直同步已开启。
 EOF
 

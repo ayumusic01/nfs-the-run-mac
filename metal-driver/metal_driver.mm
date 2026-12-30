@@ -541,6 +541,17 @@ class MetalDriver final : public rex::gpu::IXenosGraphicsDriver {
     }
     // The host owns the guest callback. Any address makes the renderer deliver interrupts.
     graphics_system_->SetInterruptCallback(1, 0);
+    // XeniOS Metal implements FXAA 3.11 in the swap post-effect, but only the
+    // standalone emulator applies the postprocess_antialiasing cvar. ReXGlue
+    // hosts must set it on the command processor explicitly.
+    if (xe::gpu::CommandProcessor* processor = graphics_system_->command_processor()) {
+      using Effect = xe::gpu::CommandProcessor::SwapPostEffect;
+      const std::string& aa = cvars::postprocess_antialiasing;
+      processor->SetDesiredSwapPostEffect(aa == "fxaa"           ? Effect::kFxaa
+                                          : aa == "fxaa_extreme" ? Effect::kFxaaExtreme
+                                                                 : Effect::kNone);
+      REXGPU_INFO("Metal: swap post-effect {}", aa.empty() ? "none" : aa);
+    }
     xe::ui::Presenter::SetGuestOutputRefreshObserver(&OnGuestOutputRefreshed);
 
     if (const std::filesystem::path shader_root = ShaderStorageRoot(); !shader_root.empty()) {

@@ -7,10 +7,17 @@ set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$ROOT/local/mac-run"
 # Extra XeniOS Metal renderer options (parsed by ApplyRendererOptions in metal_driver.mm).
-# Default: 2x internal draw resolution (2560x1440) + MetalFX spatial upscaling,
-# on the XeniOS 2.4.11 canonical EDRAM Metal backend.
-# Set NFSRUN_METAL_OPTIONS="" to fall back to stock 1x 720p bilinear output.
-export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---draw_resolution_scale_x=2 --draw_resolution_scale_y=2 --metal_presenter_use_metalfx=true}"
+# The XeniOS 2.4.11 canonical EDRAM Metal backend renders at the game's native
+# 1280x720 and uses MetalFX spatial scaling to reach the window size; it does
+# not implement draw_resolution_scale. FXAA 3.11 extreme and 16x anisotropic
+# filtering sharpen edges and oblique textures.
+# Set NFSRUN_METAL_OPTIONS="" to fall back to stock bilinear output.
+export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---metal_presenter_use_metalfx=true --postprocess_antialiasing=fxaa_extreme --anisotropic_override=5}"
+# Arm Apple's Metal Performance HUD by default; toggle with Fn+Shift+F9 / Shift+F9.
+# Set NFSRUN_METAL_HUD=0 to disable.
+if [ "${NFSRUN_METAL_HUD:-1}" != "0" ]; then
+  export MTL_HUD_ENABLED=1
+fi
 exec "$ROOT/local/build-mac/nfsrun" \
   --app.root="$ROOT/local/mac-run" \
   --game_data_root="$ROOT/../nfsrun_zh.iso" \
