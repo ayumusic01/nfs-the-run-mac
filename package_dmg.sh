@@ -103,7 +103,7 @@ fi
 # Scoped to this bundle ID only; does not affect other Metal apps.
 defaults write com.native.nfsrun.the-run MetalHUDForceEnabled -bool YES 2>/dev/null || true
 
-export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---metal_presenter_use_metalfx=true --postprocess_antialiasing=fxaa_extreme --anisotropic_override=5 --metal_sharpness=0.35}"
+export REX_METAL_OPTIONS="${NFSRUN_METAL_OPTIONS---metal_presenter_use_metalfx=true --postprocess_antialiasing=fxaa --anisotropic_override=5}"
 # Arm Apple's Metal Performance HUD unconditionally (env var is inherited by
 # nfsrun even when launched through this shell wrapper), then toggle with
 # Fn+Shift+F9 / Shift+F9. Set NFSRUN_METAL_HUD=0 to disable.
@@ -150,11 +150,10 @@ cat > "$STAGE/使用说明.txt" <<'EOF'
   默认开启，在游戏窗口按 Fn+Shift+F9（或 Shift+F9）可开关 HUD。
   若不需要默认显示，可用 NFSRUN_METAL_HUD=0 启动；单独按 F9 是 macOS 多媒体键。
 - 画质：XeniOS 2.4.11 canonical EDRAM Metal 后端以游戏原生 1280x720 渲染，
-  再由 MetalFX 空间超分放大到窗口尺寸，并叠加 FXAA 3.11 extreme 抗锯齿、
-  16x 各向异性过滤与自适应锐化（metal_sharpness=0.35）改善边缘锯齿和
-  斜向纹理清晰度。
+  再由 MetalFX 空间超分放大到窗口尺寸，并叠加 FXAA 3.11 标准档抗锯齿与
+  16x 各向异性过滤，渲染参数与 XeniOS 模拟器逐项一致（无额外锐化）。
   若想改变画质：可用 NFSRUN_METAL_OPTIONS 环境变量覆盖默认参数；
-  设为空则关闭 MetalFX/FXAA/锐化，回到 720p 双线性输出。
+  设为空则关闭 MetalFX/FXAA，回到 720p 双线性输出。
 
 【首次打开被 Gatekeeper 拦截时】
 本程序为 ad-hoc 签名、未经 Apple 公证。若提示“无法打开，因为来自身份不明的开发者”：
