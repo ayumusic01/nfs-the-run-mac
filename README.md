@@ -136,6 +136,27 @@ sh run_native_zh.sh
 
 系统 Metal 性能 HUD：启动脚本默认导出 `MTL_HUD_ENABLED=1` 开启 HUD，在游戏窗口按 **Fn+Shift+F9**（或 Shift+F9）即可开关；设 `NFSRUN_METAL_HUD=0` 可关闭，单独按 F9 是 macOS 多媒体键。注意 F6 是游戏自带的 Guest 调试叠加层，与系统 Metal HUD 不同。
 
+## 画质与性能对照
+
+同一场景、同一窗口尺寸（2560×1440）下与 XeniOS 2.4.11 模拟器逐项对照，使用系统 Metal HUD 取数：
+
+| 项目 | XeniOS 模拟器 | 本原生版 |
+| --- | --- | --- |
+| 3D 渲染 / 超分 | 1280×720 → MetalFX Spatial 2560×1440 | 同左 |
+| 抗锯齿 / 过滤 | FXAA 3.11 标准档（preset 12）/ 16x AF | 同左，无额外锐化 |
+| Exposure / Scaling | 0.800 / Spatial | 0.800 / Spatial |
+| GPU 耗时 | 20.88 ms | **12.60 ms** |
+| 帧率 | 29.63 FPS | **30.00 FPS**（游戏自身 30fps 锁，帧间隔 33.33 ms） |
+| HUD 文字锐度（拉普拉斯均值） | 9.92 | 9.71 |
+| 车牌锐度 | 10.30 | 10.41 |
+| 建筑细节锐度 | 11.74 | 11.69 |
+
+三处局部锐度差异均在 2% 以内，HUD 文字、车牌与建筑细节与模拟器一致。此前版本曾默认附加 `fxaa_extreme`（preset 39）与 `metal_sharpness=0.35` 自适应锐化，导致文字与 3D 细边缘发虚；现已全部移除，驱动源码除 `0019` 补丁外与 XeniOS 2.4.11 一致，不追加自定义后处理（旧驱动备份保留在本地，不随仓库分发）。
+
+与 Parallels Desktop 中运行的 PC 版对照：PC 版以 Frostbite 2 原生 2560×1600 高画质渲染并使用更高规格资产，HUD 文字、车牌与建筑窗框仍明显更锐。Xbox 360 版内部固定 1280×720，且 XeniOS canonical EDRAM Metal 后端硬编码 1×1、不支持 `draw_resolution_scale`，因此这一差距来自渲染源与资产规格，无法靠后处理参数追平。PC 版同样有 30fps 锁（v1.1 需关闭游戏内 V-Sync 才解锁至 60fps，过场与菜单仍锁 30fps）；用 Intel PresentMon 2.6.1 叠加层实测为 `30.1 fps / 33.3 ms`。两条路线定位互补：追求原生高分辨率选 PC 版 + 虚拟化，追求免 Windows / 免 EA app 的独立 arm64 应用与主机存档互通选本移植版。
+
+> 对照截图涉及游戏画面，因版权原因不随本仓库分发。
+
 ## 打包成 .app 和 .dmg
 
 完成编译且 `../nfsrun_zh.iso` 就位后：
